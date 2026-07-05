@@ -9,6 +9,8 @@ import { defineConfig } from 'vite';
 
 import { loadEnvFiles } from './src/lib/env';
 
+import { cloudflare } from "@cloudflare/vite-plugin";
+
 // Populate process.env from .env.local / .env.{NODE_ENV} / .env for the
 // dev server and build process (Vite only exposes VITE_* via import.meta.env;
 // server code reads secrets from process.env). In production, env comes
@@ -100,6 +102,10 @@ export default defineConfig({
       srcDirectory: 'src',
     }),
     viteReact(),
-    nitro(),
+    cloudflare({
+      viteEnvironment: {
+        name: "ssr"
+      }
+    }),
   ],
 });
