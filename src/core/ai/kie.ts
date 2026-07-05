@@ -1,3 +1,4 @@
+import { ProviderOutOfCreditsError, ProviderRetryableError } from './errors';
 import {
   AIConfigs,
   AIFile,
@@ -6,6 +7,7 @@ import {
   AIMediaType,
   AIProvider,
   AISong,
+  AISubmitRequest,
   AITaskResult,
   AITaskStatus,
   AIVideo,
@@ -21,6 +23,7 @@ const defaultUuid: UuidFunction = () => crypto.randomUUID();
  */
 export interface KieConfigs extends AIConfigs {
   apiKey: string;
+  baseUrl?: string;
   customStorage?: boolean;
   saveFiles?: SaveFilesFunction;
   uuid?: UuidFunction;
@@ -34,10 +37,16 @@ export class KieProvider implements AIProvider {
   readonly name = 'kie';
   configs: KieConfigs;
 
-  private baseUrl = 'https://api.kie.ai/api/v1';
+  private baseUrl: string;
 
   constructor(configs: KieConfigs) {
     this.configs = configs;
+    // Accept either an api root (`https://api.kie.ai`) or a full base that
+    // already carries the `/api/v1` segment, so the admin-settings base URL
+    // (placeholder `https://api.kie.ai`) and the legacy default both resolve to
+    // the same endpoints.
+    const root = (configs.baseUrl || 'https://api.kie.ai').replace(/\/$/, '');
+    this.baseUrl = root.endsWith('/api/v1') ? root : `${root}/api/v1`;
   }
 
   private getUuid(): string {
@@ -52,6 +61,32 @@ export class KieProvider implements AIProvider {
       console.error('save files failed:', error);
       return undefined;
     }
+  }
+
+  /**
+   * Balance for display (GET /api/v1/chat/credit). Free, generates nothing.
+   * Response envelope: { code: 200, msg, data: <int credits> } — kie exposes a
+   * single remaining-credits number.
+   */
+  async getBalance(): Promise<Record<string, string>> {
+    let resp: Response;
+    try {
+      resp = await fetch(`${this.baseUrl}/chat/credit`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.configs.apiKey}`,
+        },
+      });
+    } catch (err) {
+      throw new ProviderRetryableError('kie', String(err));
+    }
+    const json = await this.parseJobJson(resp, 'credit');
+    return {
+      'Remaining credits': Number(json?.data ?? 0).toLocaleString('en-US', {
+        maximumFractionDigits: 2,
+      }),
+    };
   }
 
   async generateMusic({
@@ -186,75 +221,93 @@ export class KieProvider implements AIProvider {
     };
   }
 
+  /**
+   * Build (without sending) the exact video createTask request
+   * `generateVideo()` issues — shared with the local API playground.
+   */
+  buildVideoRequest({ params }: { params: AIGenerateParams }): AISubmitRequest {
+    const { model, prompt, options, callbackUrl } = params;
+
+    if (!model) {
+      throw new Error('model is required');
+    }
+
+    // The canonical model catalog already shapes `options` into Kie's `input`
+    // dialect (resolution/aspect_ratio/first_frame_url/reference_*_urls/...).
+    // Spread it verbatim and fold the prompt in.
+    const input: Record<string, any> = { ...(options || {}) };
+    if (prompt) {
+      input.prompt = prompt;
+    }
+
+    const body: Record<string, any> = { model, input };
+
+    // Kie supports a completion webhook; only forward https callbacks (skip
+    // local addresses Kie can't reach). Studio uses polling, so this is usually
+    // absent.
+    if (
+      callbackUrl &&
+      callbackUrl.startsWith('https://') &&
+      !callbackUrl.includes('localhost') &&
+      !callbackUrl.includes('127.0.0.1')
+    ) {
+      body.callBackUrl = callbackUrl;
+    }
+
+    return { method: 'POST', url: `${this.baseUrl}/jobs/createTask`, body };
+  }
+
+  /**
+   * Playground entry point — only the video createTask path is exposed (the
+   * playground tests the three video providers). Music/image keep their own
+   * generate paths and are out of the playground's build mode.
+   */
+  buildSubmitRequest({
+    params,
+  }: {
+    params: AIGenerateParams;
+  }): AISubmitRequest {
+    if (params.mediaType === AIMediaType.VIDEO) {
+      return this.buildVideoRequest({ params });
+    }
+    throw new Error(
+      `kie buildSubmitRequest only supports video (got ${params.mediaType})`
+    );
+  }
+
   async generateVideo({
     params,
   }: {
     params: AIGenerateParams;
   }): Promise<AITaskResult> {
-    const apiUrl = `${this.baseUrl}/jobs/createTask`;
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${this.configs.apiKey}`,
-    };
+    const { url, body } = this.buildVideoRequest({ params });
 
-    if (!params.model) {
-      throw new Error('model is required');
+    let resp: Response;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.configs.apiKey}`,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      // Network-level failure (DNS/connection/timeout) → retryable failover.
+      throw new ProviderRetryableError('kie', String(err));
     }
 
-    let payload: any = {
-      model: params.model,
-      callBackUrl: params.callbackUrl,
-      input: {
-        aspect_ratio: 'landscape',
-        n_frames: '10',
-        size: 'standard',
-      },
-    };
-
-    if (params.prompt) {
-      payload.input.prompt = params.prompt;
-    }
-
-    if (params.options) {
-      const options = params.options;
-      if (options.image_input && Array.isArray(options.image_input)) {
-        payload.input.image_urls = options.image_input;
-      }
-      if (options.aspect_ratio) {
-        payload.input.aspect_ratio = options.aspect_ratio;
-      }
-      if (options.duration) {
-        payload.input.n_frames = options.duration;
-      }
-      if (!payload.input.n_frames) {
-        payload.input.n_frames = '10';
-      }
-    }
-
-    const resp = await fetch(apiUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-    if (!resp.ok) {
-      throw new Error(`request failed with status: ${resp.status}`);
-    }
-
-    const { code, msg, data } = await resp.json();
-
-    if (code !== 200) {
-      throw new Error(`generate video failed: ${msg}`);
-    }
-
-    if (!data || !data.taskId) {
-      throw new Error(`generate video failed: no taskId`);
+    const json = await this.parseJobJson(resp, 'createTask');
+    const taskId = json?.data?.taskId;
+    if (!taskId) {
+      throw new Error('generate video failed: no taskId');
     }
 
     return {
       taskStatus: AITaskStatus.PENDING,
-      taskId: data.taskId,
+      taskId,
       taskInfo: {},
-      taskResult: data,
+      taskResult: json.data,
     };
   }
 
@@ -369,36 +422,43 @@ export class KieProvider implements AIProvider {
   }
 
   async queryVideo({ taskId }: { taskId: string }): Promise<AITaskResult> {
-    const apiUrl = `${this.baseUrl}/jobs/recordInfo?taskId=${taskId}`;
+    const apiUrl = `${this.baseUrl}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`;
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${this.configs.apiKey}`,
     };
 
-    const resp = await fetch(apiUrl, { method: 'GET', headers });
-    if (!resp.ok) {
-      throw new Error(`request failed with status: ${resp.status}`);
+    let resp: Response;
+    try {
+      resp = await fetch(apiUrl, { method: 'GET', headers });
+    } catch (err) {
+      // Network-level failure during polling → retryable failover.
+      throw new ProviderRetryableError('kie', String(err));
     }
 
-    const { code, msg, data } = await resp.json();
-
-    if (code !== 200) {
-      throw new Error(msg);
-    }
+    const json = await this.parseJobJson(resp, 'recordInfo');
+    const data = json?.data;
 
     if (!data || !data.state) {
       throw new Error(`query failed`);
     }
 
+    const createTime = data.createTime ? new Date(data.createTime) : new Date();
+
     let videos: AIVideo[] | undefined = undefined;
 
     if (data.resultJson) {
-      const resultJson = JSON.parse(data.resultJson);
+      let resultJson: any = {};
+      try {
+        resultJson = JSON.parse(data.resultJson);
+      } catch {
+        resultJson = {};
+      }
       const resultUrls = resultJson.resultUrls;
       if (Array.isArray(resultUrls)) {
         videos = resultUrls.map((video: any) => ({
           id: '',
-          createTime: new Date(data.createTime),
+          createTime,
           videoUrl: video,
         }));
       }
@@ -448,7 +508,7 @@ export class KieProvider implements AIProvider {
         status: data.state,
         errorCode: data.failCode,
         errorMessage: data.failMsg,
-        createTime: new Date(data.createTime),
+        createTime,
       },
       taskResult: data,
     };
@@ -574,6 +634,46 @@ export class KieProvider implements AIProvider {
       },
       taskResult: data,
     };
+  }
+
+  /**
+   * Parse a Kie Jobs-API response (createTask / recordInfo) and normalize
+   * failover-relevant errors. Kie signals failures two ways: HTTP status and an
+   * envelope `code` returned with HTTP 200. Both are mapped so the studio
+   * resolver can fall through to the next provider:
+   *   - 402 (HTTP or envelope) → out of credits
+   *   - 429 / 433 (sub-key quota) / 5xx / 501 (gen failed) → retryable
+   *   - everything else (401/422 等) → plain Error → no failover
+   */
+  private async parseJobJson(resp: Response, action: string): Promise<any> {
+    let json: any;
+    const text = await resp.text();
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = undefined;
+      }
+    }
+
+    if (!resp.ok) {
+      const msg = json?.msg || json?.message || text || `HTTP ${resp.status}`;
+      if (resp.status === 402) throw new ProviderOutOfCreditsError('kie', msg);
+      if (resp.status === 429 || resp.status >= 500)
+        throw new ProviderRetryableError('kie', msg);
+      throw new Error(`kie ${action} failed (${resp.status}): ${msg}`);
+    }
+
+    const code = json?.code;
+    if (code !== undefined && code !== 200) {
+      const msg = json?.msg || json?.message || `code ${code}`;
+      if (code === 402) throw new ProviderOutOfCreditsError('kie', msg);
+      if (code === 429 || code === 433 || code >= 500)
+        throw new ProviderRetryableError('kie', msg);
+      throw new Error(`kie ${action} failed (code ${code}): ${msg}`);
+    }
+
+    return json;
   }
 
   private mapImageStatus(status: string): AITaskStatus {

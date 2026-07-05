@@ -90,6 +90,18 @@ export interface AITaskResult {
   taskResult?: any;
 }
 
+/**
+ * Raw submit request a provider would send to its create endpoint — the exact
+ * method/URL/body `generate()` issues, exposed without sending. `generate()` and
+ * the local API playground both derive from `buildSubmitRequest()`, so the
+ * playground's "what we send" view can never drift from production.
+ */
+export interface AISubmitRequest {
+  method: string;
+  url: string;
+  body: Record<string, any>;
+}
+
 export interface AIFile {
   url: string;
   contentType: string;
@@ -114,6 +126,17 @@ export interface AIProvider {
     mediaType?: string;
     model?: string;
   }): Promise<AITaskResult>;
+  /**
+   * Build (without sending) the raw submit request `generate()` would issue.
+   * Implemented by the video providers (evolink/kie/apimart) to power the local
+   * API playground's "what we send" preview. Optional — providers that don't
+   * support the playground omit it.
+   */
+  buildSubmitRequest?({
+    params,
+  }: {
+    params: AIGenerateParams;
+  }): AISubmitRequest;
 }
 
 /**

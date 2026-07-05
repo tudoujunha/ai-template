@@ -77,6 +77,9 @@ export const envConfigs: Record<string, string> = {
   // OPENAI_API_KEY / ANTHROPIC_API_KEY are common ambient vars, and falling back
   // to them would let the admin "Test" silently pass on the machine's own key.
   replicate_api_token: procEnv.REPLICATE_API_TOKEN ?? '',
+  evolink_api_key: procEnv.EVOLINK_API_KEY ?? '',
+  kie_api_key: procEnv.KIE_API_KEY ?? '',
+  apimart_api_key: procEnv.APIMART_API_KEY ?? '',
 
   // Locale (public)
   locale: publicEnv('VITE_DEFAULT_LOCALE') ?? 'en',

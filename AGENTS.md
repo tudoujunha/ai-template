@@ -68,7 +68,7 @@ src/
 │   ├── payment/                 # Payment providers (Stripe, PayPal, Creem)
 │   ├── email/                   # Email providers (Resend)
 │   ├── storage/                 # Storage providers (S3, R2)
-│   └── ai/                     # AI providers (Replicate, Gemini, Fal, Kie)
+│   └── ai/                     # AI providers (Replicate, Gemini, Fal, Kie, Evolink, APImart)
 │
 ├── modules/                     # Business logic — independently removable
 │   ├── payment/service.ts       # Checkout, webhook, order + subscription + credit atomicity
@@ -81,6 +81,7 @@ src/
 │
 ├── config/
 │   ├── index.ts                 # All env vars (app, db, auth, stripe, resend, storage, ai, locale)
+│   ├── ai/video-models.ts       # Canonical video model catalog + provider dialect mapping
 │   ├── db/schema.ts             # All table definitions (21 built-in + custom tables)
 │   └── locale/index.ts          # localeNames map for the language-switcher UI (locales live in project.inlang)
 │
@@ -107,6 +108,7 @@ src/
 │                                # e.g. hero, features, pricing-section, header, footer
 ├── components/                  # Reusable UI: all content via props, no i18n reads
 │   │                            # e.g. site-header, site-footer, pricing, app-sidebar
+│   ├── studio/                  # Reusable AI prompt/generation controls (pure props, no business calls)
 │   ├── data-table.tsx           # Paginated table (TanStack Table, manual pagination, `loading` prop)
 │   ├── form-field.tsx           # TextField — TanStack Form field wired to a labeled Input
 │   ├── mdx-components.tsx        # MDX element styling (mdxComponents for MDXProvider)
@@ -384,6 +386,17 @@ const rows = await db()
 - **Pattern:** pages consume only blocks. Blocks read i18n and configure components. Components render — they don't know the app's content.
 - **Naming:** `site-*` = public marketing chrome (`SiteHeader`, `SiteFooter`). `app-*` = authenticated-app chrome (`AppSidebar`, `AppLayout`). These are separate surfaces — don't merge them.
 
+### AI Template Capabilities
+
+The template includes a reusable video-generation foundation, not a fixed product surface:
+
+- `src/core/ai/{evolink,kie,apimart}.ts` are provider adapters. They normalize async submit/query, balance checks, retryable failures, out-of-credits errors, and optional custom storage.
+- `src/config/ai/video-models.ts` is the canonical model catalog. Product pages should use its model ids and `buildOptions()` functions instead of hardcoding provider-specific model strings or payload field names.
+- `src/core/ai/factory.ts` creates a provider from admin config. Credentials are `evolink_api_key`, `kie_api_key`, and `apimart_api_key` in `/admin/settings` under the AI tab; matching env vars are fallback only.
+- `src/routes/api/admin/provider-balances.ts` powers the admin balance cards. It only queries free balance/credit endpoints and must never trigger generation.
+- `src/components/studio/*` are durable, props-only AI prompt/generation controls. They must not import `@/modules/*`, `@/core/db`, or provider adapters; wrap them from a route/block/container that owns business behavior.
+- `src/components/studio/composer/serialize.ts` is pure prompt/composer serialization. It can be imported by UI, route handlers, or tests because it has no React or server-only dependencies.
+
 ### Template Philosophy: Blocks Are Disposable, Components Are Durable
 
 This repo ships with a default landing page (`blocks/header`, `hero`, `features`, `pricing`, `footer`) so a fresh clone has something to render. **That content is demo material — it's expected to be rewritten for any real project.**
@@ -441,26 +454,26 @@ it when the task matches:
 
 All functionality is self-contained — no external packages needed.
 
-| Location                  | Key Exports                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `@/core/payment`          | `PaymentManager`, `StripeProvider`, `PayPalProvider`, `CreemProvider`                         |
-| `@/core/email`            | `EmailManager`, `ResendProvider`                                                              |
-| `@/core/storage`          | `StorageManager`, `S3Provider`, `R2Provider`                                                  |
-| `@/core/ai`               | `AIManager`, `ReplicateProvider`, `GeminiProvider`, `FalProvider`, `KieProvider`              |
-| `@/core/auth/rbac`        | `matchPermission`, `matchAnyPermission`, `ROLES`                                              |
-| `@/core/db`               | `db()` singleton, `createDb` (multi-dialect)                                                  |
-| `@/lib/hash`              | `getUuid`, `getSnowId`, `getUniSeq`, `getNonceStr`, `md5`                                     |
-| `@/lib/resp`              | `respData`, `respOk`, `respErr`                                                               |
-| `@/lib/cookie`            | `getCookie`, `setCookie`, `getCookieFromCtx`                                                  |
-| `@/lib/rate-limit`        | `enforceMinIntervalRateLimit`                                                                 |
-| `@/lib/cache`             | `cacheGet`, `cacheSet`, `cacheRemove`                                                         |
-| `@/lib/time`              | `getTimestamp`, `getIsoTimestr`                                                               |
-| `@/lib/api-client`        | `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`, `pageQuery`, `PageResult`, `ApiError` |
-| `@/lib/query-client`      | `getQueryClient`, `makeQueryClient`                                                           |
-| `@/paraglide/messages.js` | `m` — compiled message functions (`m['ns.key']()`)                                            |
-| `@/paraglide/runtime.js`  | `getLocale`, `setLocale`, `localizeHref`, `localizeUrl`, `locales`, `baseLocale`              |
-| `@/core/i18n/navigation`  | `Link`, `useRouter`, `usePathname` (locale-aware)                                             |
-| `@/core/i18n/dynamic`     | `tDynamic` (runtime-built message keys)                                                       |
+| Location                  | Key Exports                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `@/core/payment`          | `PaymentManager`, `StripeProvider`, `PayPalProvider`, `CreemProvider`                                                  |
+| `@/core/email`            | `EmailManager`, `ResendProvider`                                                                                       |
+| `@/core/storage`          | `StorageManager`, `S3Provider`, `R2Provider`                                                                           |
+| `@/core/ai`               | `AIManager`, `ReplicateProvider`, `GeminiProvider`, `FalProvider`, `KieProvider`, `EvolinkProvider`, `ApimartProvider` |
+| `@/core/auth/rbac`        | `matchPermission`, `matchAnyPermission`, `ROLES`                                                                       |
+| `@/core/db`               | `db()` singleton, `createDb` (multi-dialect)                                                                           |
+| `@/lib/hash`              | `getUuid`, `getSnowId`, `getUniSeq`, `getNonceStr`, `md5`                                                              |
+| `@/lib/resp`              | `respData`, `respOk`, `respErr`                                                                                        |
+| `@/lib/cookie`            | `getCookie`, `setCookie`, `getCookieFromCtx`                                                                           |
+| `@/lib/rate-limit`        | `enforceMinIntervalRateLimit`                                                                                          |
+| `@/lib/cache`             | `cacheGet`, `cacheSet`, `cacheRemove`                                                                                  |
+| `@/lib/time`              | `getTimestamp`, `getIsoTimestr`                                                                                        |
+| `@/lib/api-client`        | `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`, `pageQuery`, `PageResult`, `ApiError`                          |
+| `@/lib/query-client`      | `getQueryClient`, `makeQueryClient`                                                                                    |
+| `@/paraglide/messages.js` | `m` — compiled message functions (`m['ns.key']()`)                                                                     |
+| `@/paraglide/runtime.js`  | `getLocale`, `setLocale`, `localizeHref`, `localizeUrl`, `locales`, `baseLocale`                                       |
+| `@/core/i18n/navigation`  | `Link`, `useRouter`, `usePathname` (locale-aware)                                                                      |
+| `@/core/i18n/dynamic`     | `tDynamic` (runtime-built message keys)                                                                                |
 
 ## Database Schema (21 tables)
 
@@ -508,7 +521,7 @@ CONFIG_ENCRYPTION_KEY=
 
 **Provider credentials live in the admin panel, not env.** Payments (Stripe/
 Creem/PayPal/Alipay/WeChat), OAuth (Google/GitHub/One-Tap), email (Resend),
-storage (R2), AI (Replicate/Gemini/Fal), and analytics are configured at
+storage (R2), AI (Replicate/Gemini/Fal/Evolink/Kie/APImart), and analytics are configured at
 `/admin/settings` and stored in the `config` table (encrypted when
 `CONFIG_ENCRYPTION_KEY` is set). Resolution is `{ ...envConfigs, ...dbConfigs }`
 — same-named env vars still work as fallbacks, but database values win.

@@ -77,6 +77,19 @@ function AdminSettingsPage() {
     if (loadedCustom) setCustomRows(loadedCustom);
   }, [loadedCustom]);
 
+  // Live balances for the studio video providers, shown on their cards.
+  const { data: balances } = useQuery({
+    queryKey: ['admin-provider-balances'],
+    queryFn: () =>
+      apiGet<
+        Record<
+          string,
+          { ok: boolean; entries?: Record<string, string>; error?: string }
+        >
+      >('/api/admin/provider-balances'),
+    staleTime: 30_000,
+  });
+
   function handleChange(name: string, value: string) {
     setConfigs((prev) => ({ ...prev, [name]: value }));
   }
@@ -240,6 +253,7 @@ function AdminSettingsPage() {
           if (groupSettings.length === 0) return null;
 
           const testSpec = getTestSpec(group.name);
+          const balance = balances?.[group.name];
           return (
             <Card key={group.name}>
               <CardHeader
@@ -275,6 +289,7 @@ function AdminSettingsPage() {
               </CardHeader>
               {!collapsed.has(group.name) && (
                 <CardContent className="space-y-4">
+                  {balance && <ProviderBalance data={balance} />}
                   {groupSettings.map((setting) => (
                     <SettingField
                       key={setting.name}
@@ -396,6 +411,34 @@ function SettingField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
       />
+    </div>
+  );
+}
+
+function ProviderBalance({
+  data,
+}: {
+  data: { ok: boolean; entries?: Record<string, string>; error?: string };
+}) {
+  return (
+    <div className="bg-muted/40 rounded-lg border p-3 text-sm">
+      <div className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase">
+        {m['admin.settings.balance.title']()}
+      </div>
+      {data.ok && data.entries ? (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+          {Object.entries(data.entries).map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-medium tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <div className="text-destructive text-xs">
+          {data.error || m['admin.settings.balance.unavailable']()}
+        </div>
+      )}
     </div>
   );
 }

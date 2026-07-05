@@ -8,7 +8,10 @@
  * import it without pulling provider SDKs.
  */
 
+import { ApimartProvider } from '@/core/ai/apimart';
+import { EvolinkProvider } from '@/core/ai/evolink';
 import { FalProvider } from '@/core/ai/fal';
+import { KieProvider } from '@/core/ai/kie';
 import { ReplicateProvider } from '@/core/ai/replicate';
 import { AIMediaType } from '@/core/ai/types';
 import { ResendProvider } from '@/core/email/resend';
@@ -24,7 +27,7 @@ import { R2Provider } from '@/core/storage/r2';
 import { envConfigs } from '@/config';
 import { getUniSeq } from '@/lib/hash';
 
-import type { TestResult } from './settings-test-specs';
+import { validateStudioRouting, type TestResult } from './settings-test-specs';
 
 export { getTestSpec, getTestableGroups } from './settings-test-specs';
 export type { TestField, TestSpec, TestResult } from './settings-test-specs';
@@ -58,6 +61,14 @@ export async function runTest(
         return await testReplicate(inputs, configs);
       case 'fal':
         return await testFal(inputs, configs);
+      case 'evolink':
+        return await testEvolink(inputs, configs);
+      case 'kie':
+        return await testKie(inputs, configs);
+      case 'apimart':
+        return await testApimart(inputs, configs);
+      case 'studio_routing':
+        return validateStudioRouting(configs);
       default:
         return { success: false, message: `No test available for "${group}"` };
     }
@@ -495,4 +506,67 @@ async function testFal(
     message: 'Fal accepted the request',
     details: { 'Task ID': result.taskId, Status: result.taskStatus },
   };
+}
+
+// 测试 = 验 key + 查余额(全字段),不生成(避免视频生成费用)。
+async function testEvolink(
+  _inputs: Record<string, string>,
+  configs: Record<string, string>
+): Promise<TestResult> {
+  const missing = need(configs, ['evolink_api_key']);
+  if (missing) return { success: false, message: missing };
+  try {
+    const provider = new EvolinkProvider({ apiKey: configs.evolink_api_key });
+    return {
+      success: true,
+      message: 'Evolink key valid',
+      details: await provider.getBalance(),
+    };
+  } catch (e: any) {
+    return {
+      success: false,
+      message: e?.message || 'Evolink key check failed',
+    };
+  }
+}
+
+// Kie 余额接口 → 验 key + 显余额。
+async function testKie(
+  _inputs: Record<string, string>,
+  configs: Record<string, string>
+): Promise<TestResult> {
+  const missing = need(configs, ['kie_api_key']);
+  if (missing) return { success: false, message: missing };
+  try {
+    const provider = new KieProvider({ apiKey: configs.kie_api_key });
+    return {
+      success: true,
+      message: 'Kie key valid',
+      details: await provider.getBalance(),
+    };
+  } catch (e: any) {
+    return { success: false, message: e?.message || 'Kie key check failed' };
+  }
+}
+
+// APImart 两个余额接口(token + user)→ 验 key + 显全字段。
+async function testApimart(
+  _inputs: Record<string, string>,
+  configs: Record<string, string>
+): Promise<TestResult> {
+  const missing = need(configs, ['apimart_api_key']);
+  if (missing) return { success: false, message: missing };
+  try {
+    const provider = new ApimartProvider({ apiKey: configs.apimart_api_key });
+    return {
+      success: true,
+      message: 'APImart key valid',
+      details: await provider.getBalance(),
+    };
+  } catch (e: any) {
+    return {
+      success: false,
+      message: e?.message || 'APImart key check failed',
+    };
+  }
 }

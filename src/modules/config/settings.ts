@@ -171,6 +171,31 @@ export function getSettingGroups(): SettingGroup[] {
       tab: 'ai',
     },
     { name: 'fal', title: 'Fal', description: 'Fal AI API', tab: 'ai' },
+    {
+      name: 'evolink',
+      title: 'Evolink',
+      description: 'Evolink video models (Seedance 2.0, HappyHorse 1.0)',
+      tab: 'ai',
+    },
+    {
+      name: 'kie',
+      title: 'Kie',
+      description: 'Kie video models (Seedance 2.0, HappyHorse) via Jobs API',
+      tab: 'ai',
+    },
+    {
+      name: 'apimart',
+      title: 'APImart',
+      description: 'APImart video models (Seedance 2.0, HappyHorse)',
+      tab: 'ai',
+    },
+    {
+      name: 'studio_routing',
+      title: 'Studio Provider Routing',
+      description:
+        'Pick providers per studio model in order; first success wins, out-of-credits/failure falls through to the next',
+      tab: 'ai',
+    },
 
     // Analytics
     {
@@ -804,6 +829,60 @@ export function getSettings(): Setting[] {
       type: 'password',
       placeholder: 'xxx',
       group: 'fal',
+      tab: 'ai',
+    },
+
+    // ─── AI / Evolink ────────────────────────────────────────────────
+    {
+      name: 'evolink_api_key',
+      title: 'API Key',
+      type: 'password',
+      placeholder: 'sk-xxx',
+      tip: 'Evolink key (api.evolink.ai) for Seedance 2.0 / HappyHorse video models',
+      group: 'evolink',
+      tab: 'ai',
+    },
+
+    // ─── AI / Kie ────────────────────────────────────────────────────
+    {
+      name: 'kie_api_key',
+      title: 'API Key',
+      type: 'password',
+      placeholder: 'xxx',
+      tip: 'Kie key (api.kie.ai) for Seedance/HappyHorse via Jobs API',
+      group: 'kie',
+      tab: 'ai',
+    },
+
+    // ─── AI / APImart ────────────────────────────────────────────────
+    {
+      name: 'apimart_api_key',
+      title: 'API Key',
+      type: 'password',
+      placeholder: 'xxx',
+      tip: 'APImart key (api.apimart.ai) for Seedance/HappyHorse',
+      group: 'apimart',
+      tab: 'ai',
+    },
+
+    // ─── AI / Studio 供应商路由 ───────────────────────────────────────
+    {
+      name: 'studio_provider_priority',
+      title: 'Global Priority (JSON array)',
+      type: 'textarea',
+      placeholder: '["apimart","kie","evolink"]',
+      tip: 'Ordered provider list used by default for every studio model. First that succeeds wins; out-of-credits/failure falls through to the next.',
+      group: 'studio_routing',
+      tab: 'ai',
+    },
+    {
+      name: 'studio_provider_overrides',
+      title: 'Per-model Overrides (JSON object)',
+      type: 'textarea',
+      placeholder:
+        '{"happyhorse-1.1-text-to-video":["kie","apimart","evolink"]}',
+      tip: 'Override the global order for specific model ids. Models not listed use the global priority.',
+      group: 'studio_routing',
       tab: 'ai',
     },
 

@@ -1,6 +1,7 @@
 import { AIFile, AIMediaType, AIProvider, SaveFilesFunction } from './types';
 
 export * from './types';
+export * from './errors';
 
 /**
  * AI Manager to manage all AI providers
@@ -57,3 +58,5 @@ export * from './kie';
 export * from './replicate';
 export * from './gemini';
 export * from './fal';
+export * from './evolink';
+export * from './apimart';
